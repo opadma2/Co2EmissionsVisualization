@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CO2 Emissions Narrative Visualization</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3-annotation/2.5.1/d3-annotation.min.js"></script>
+  <style>
+    body {font-family: sans-serif; margin: 0; padding: 0;}
+    
+    h1 {text-align: center; margin: 1em 0 0.5em 0; font-size: 2em;}
+    
+    #controls {padding: 1em; background: white; text-align: center;}
+    
+    #viz {margin: 2em auto; text-align: center;}
+        
+    .annotation-note-title {font-weight: bold;}
+    
+    #interactions {margin: 1em 2em;}
+      
+    .tooltip {position: absolute; padding: 10px; background:black; color: white; border-radius: 5px; pointer-events: none; font-size: 12px; opacity: 0;}
+  </style>
+</head>
+<body>
+  <h1>CO2 Emissions Narrative Visualization</h1>
+  
+  <div id="controls">
+    <button onclick="renderScene(1)">Scene 1: Global Emissions</button>
+    <button onclick="renderScene(2)">Scene 2: Country Comparison</button>
+    <button onclick="renderScene(3)">Scene 3: Emissions Per Capita</button>
+  </div>
+
+  <div id="interactions"></div>
+  <div id="viz"></div>
+
+  <script>
+    const DATA_URL = "https://raw.githubusercontent.com/owid/co2-data/master/owid-co2-data.csv";
+    let rawData;
+    let svg;
+    let tooltip;
+
+    tooltip = d3.select("body")
+      .append("div")
+      .attr("class", "tooltip");
+
+    d3.csv(DATA_URL).then(data => {
+      data.forEach(d => {
+        d.year = +d.year;
+        d.co2 = +d.co2;
+        d.co2_per_capita = +d.co2_per_capita;
+        d.gdp = +d.gdp;
+        d.population = +d.population;
+      });
+      rawData = data;
+      renderScene(1);
+    });
+
+    function renderScene(sceneNumber) {
+      d3.select("#viz").html("");
+      d3.select("#interactions").html("");
+      
+      svg = d3.select("#viz")
+        .append("svg")
+        .attr("width", 1000)
+        .attr("height", 800)
+        .append("g")
+        .attr("transform", "translate(100,100)");
+
+      if (sceneNumber === 1) renderGlobalEmissions();
+      if (sceneNumber === 2) setupCountrySelection();
+      if (sceneNumber === 3) setupYearSlider(2019);
+    }
+
+    function renderGlobalEmissions() {
+      const global = d3.rollup(
+        rawData.filter(d => d.country === 'World'),
+        v => d3.sum(v, d => d.co2),
+        d => d.year
+      );
+      const data = Array.from(global, ([year, co2]) => ({ year, co2 }));
+
+      const x = d3.scaleLinear().domain(d3.extent(data, d => d.year)).range([0, 800]);
+      const y = d3.scaleLinear().domain([0, d3.max(data, d => d.co2)]).range([600, 0]);
+
+      svg.append("g").attr("transform", "translate(0,600)").call(d3.axisBottom(x).tickFormat(d3.format("d")));
+      svg.append("g").call(d3.axisLeft(y));
+
+      svg.append("text")
+        .attr("x", 400)
+        .attr("y", 650)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("Year");
+
+      svg.append("text")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -300)
+        .attr("y", -50)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("CO₂ Emissions (million tonnes)");
+
+      svg.append("path")
+        .datum(data)
+        .attr("fill", "none")
+        .attr("stroke", "steelblue")
+        .attr("stroke-width", 2)
+        .attr("d", d3.line()
+          .x(d => x(d.year))
+          .y(d => y(d.co2)));
+
+      svg.append("text").text("Global CO2 Emissions Over Time")
+        .attr("x", 300).attr("y", -40).attr("font-size", 18);
+
+      const annotations = [
+        {
+          note: {
+            title: "Post-WW2 Increase",
+            label: "Emissions increased sharply after WW2"
+          },
+          x: x(1950),
+          y: y(5100),
+          dx: -120,
+          dy: -80
+        },
+        {
+          note: {
+            title: "Industrial Revolution",
+            label: "The mid-1800s had a shift to coal-powered industry, driving early emissions growth"
+          },
+          x: x(1840),
+          y: y(300),
+          dx: -100,
+          dy: -60
+        },
+        {
+          note: {
+            title: "COVID-19",
+            label: "Global emissions dipped temporarily due to reduced travel and work from home"
+          },
+          x: x(2020),
+          y: y(35000),
+          dx: -200,
+          dy: 30
+        }
+      ];
+
+      svg.append("g")
+        .attr("class", "annotation-group")
+        .call(d3.annotation().type(d3.annotationLabel).annotations(annotations));
+    }
+
+    function setupCountrySelection() {
+      const defaultCountries = ["United States", "China", "India", "Russia", "Japan", "Germany"];
+      const allCountries = ["United States", "China", "India", "Russia", "Japan", "Germany", "Iran", "South Korea", "Saudi Arabia", "Indonesia", "Canada", "Mexico"];
+      
+      d3.select("#interactions").html(`
+        <label><strong>Select Countries:</strong></label><br>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 10px; max-width: 600px;">
+          ${allCountries.map(country => `
+            <label style="display: flex; align-items: center; font-size: 14px;">
+              <input type="checkbox" value="${country}" ${defaultCountries.includes(country) ? 'checked' : ''} style="margin-right: 8px;">
+              ${country}
+            </label>
+          `).join('')}
+        </div>
+      `);
+
+      d3.selectAll("#interactions input[type='checkbox']").on("change", function() {
+        const selectedCountries = [];
+        d3.selectAll("#interactions input[type='checkbox']:checked").each(function() {
+          selectedCountries.push(this.value);
+        });
+        
+        if (selectedCountries.length > 0) {
+          d3.select("#viz").html("");
+          svg = d3.select("#viz")
+            .append("svg")
+            .attr("width", 1000)
+            .attr("height", 800)
+            .append("g")
+            .attr("transform", "translate(100,100)");
+          renderCountryComparison(selectedCountries);
+        }
+      });
+
+      renderCountryComparison(defaultCountries);
+    }
+
+    function renderCountryComparison(selectedCountries) {
+      const data = selectedCountries.map(country => ({
+        country,
+        values: rawData.filter(d => d.country === country && d.co2 && d.year >= 1950 && d.year <= 2020)
+      }));
+
+      const x = d3.scaleLinear().domain([1950, 2020]).range([0, 800]);
+      const y = d3.scaleLinear()
+        .domain([0, Math.max(1, d3.max(data.flatMap(d => d.values.map(v => v.co2))))])
+        .range([600, 0]);
+
+      svg.append("g").attr("transform", "translate(0,600)").call(d3.axisBottom(x).tickFormat(d3.format("d")));
+      svg.append("g").call(d3.axisLeft(y));
+
+      svg.append("text")
+        .attr("x", 400)
+        .attr("y", 650)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("Year");
+
+      svg.append("text")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -300)
+        .attr("y", -50)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("CO₂ Emissions (million tonnes)");
+
+      const color = d3.scaleOrdinal(d3.schemeCategory10).domain(selectedCountries);
+
+      data.forEach(d => {
+        svg.append("path")
+          .datum(d.values)
+          .attr("fill", "none")
+          .attr("stroke", color(d.country))
+          .attr("stroke-width", 2)
+          .attr("d", d3.line()
+            .x(v => x(v.year))
+            .y(v => y(v.co2)));
+
+        const lastPoint = d.values[d.values.length - 1];
+        if (lastPoint) {
+          svg.append("text")
+            .attr("x", x(lastPoint.year) + 5)
+            .attr("y", y(lastPoint.co2))
+            .attr("dy", "0.35em")
+            .style("font-size", "12px")
+            .style("fill", color(d.country))
+            .text(d.country);
+        }
+      });
+
+      svg.append("text").text("Top CO2 Emitting Countries")
+        .attr("x", 300).attr("y", -40).attr("font-size", 18);
+
+      if (selectedCountries.includes("China")) {
+        const annotations = [
+          {
+            note: {
+              title: "China surpasses US",
+              label: "Around 2005, China became the largest emitter"
+            },
+            x: x(2005),
+            y: y(6000),
+            dx: -100,
+            dy: -60
+          }
+        ];
+
+        svg.append("g")
+          .attr("class", "annotation-group")
+          .call(d3.annotation().type(d3.annotationLabel).annotations(annotations));
+      }
+    }
+
+    function setupYearSlider(initialYear) {
+      d3.select("#interactions").html(`
+        <label><strong>Select Year:</strong></label>
+        <input type="range" id="year-slider" min="1950" max="2020" value="${initialYear}" step="1">
+        <span id="year-display">${initialYear}</span>
+      `);
+
+      document.getElementById("year-slider").addEventListener("input", (e) => {
+        const selectedYear = +e.target.value;
+        document.getElementById("year-display").textContent = selectedYear;
+        d3.select("#viz").html("");
+        svg = d3.select("#viz")
+          .append("svg")
+          .attr("width", 1000)
+          .attr("height", 800)
+          .append("g")
+          .attr("transform", "translate(100,100)");
+        renderPerCapitaView(selectedYear);
+      });
+
+      renderPerCapitaView(initialYear);
+    }
+
+    function renderPerCapitaView(year) {
+      const data = rawData.filter(d =>
+        d.year === year &&
+        d.co2_per_capita &&
+        d.gdp &&
+        d.population > 2e7 &&
+        d.country !== 'World'
+      );
+
+      const x = d3.scaleLinear().domain([0, d3.max(data, d => d.co2_per_capita)]).range([0, 800]);
+      const y = d3.scaleLinear().domain([0, d3.max(data, d => d.gdp) / 1e12]).range([600, 0]);
+
+      svg.append("g").attr("transform", "translate(0,600)").call(d3.axisBottom(x));
+      svg.append("g").call(d3.axisLeft(y));
+
+      svg.append("text")
+        .attr("x", 400)
+        .attr("y", 650)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("CO₂ Emissions per Capita (tonnes)");
+
+      svg.append("text")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -300)
+        .attr("y", -70)
+        .attr("text-anchor", "middle")
+        .style("font-size", "14px")
+        .text("GDP (trillions USD)");
+
+      const n = data.length;
+      const sumX = d3.sum(data, d => d.co2_per_capita);
+      const sumY = d3.sum(data, d => d.gdp);
+      const sumXY = d3.sum(data, d => d.co2_per_capita * d.gdp);
+      const sumXX = d3.sum(data, d => d.co2_per_capita * d.co2_per_capita);
+      
+      const slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
+      const intercept = (sumY - slope * sumX) / n;
+      
+      const xExtent = d3.extent(data, d => d.co2_per_capita);
+      const regressionData = [
+        { x: xExtent[0], y: (slope * xExtent[0] + intercept) / 1e12 },
+        { x: xExtent[1], y: (slope * xExtent[1] + intercept) / 1e12 }
+      ];
+
+      svg.append("path")
+        .datum(regressionData)
+        .attr("fill", "none")
+        .attr("stroke", "red")
+        .attr("stroke-width", 2)
+        .attr("stroke-dasharray", "5,5")
+        .attr("d", d3.line()
+          .x(d => x(d.x))
+          .y(d => y(d.y)));
+
+      svg.append("text")
+        .attr("x", x(xExtent[1]) - 100)
+        .attr("y", y((slope * xExtent[1] + intercept) / 1e12) - 10)
+        .attr("fill", "red")
+        .attr("font-size", "12px")
+        .text("Trend Line");
+
+      const colorScale = d3.scaleOrdinal(d3.schemeCategory10)
+        .domain(data.map(d => d.country));
+
+      svg.selectAll("circle")
+        .data(data)
+        .enter()
+        .append("circle")
+        .attr("cx", d => x(d.co2_per_capita))
+        .attr("cy", d => y(d.gdp / 1e12))
+        .attr("r", 5)
+        .attr("fill", d => colorScale(d.country))
+        .on("mouseover", function(event, d) {
+          d3.select(this)
+            .transition().duration(150)
+            .attr("r", 10);
+
+          tooltip.transition().duration(100)
+            .style("opacity", 1);
+
+          tooltip.html(`<strong>${d.country}</strong><br/>
+                        CO₂/cap: ${d.co2_per_capita.toFixed(2)}<br/>
+                        GDP: ${(d.gdp / 1e12).toFixed(2)}T<br/>
+                        Pop: ${(d.population / 1e6).toFixed(1)}M`)
+            .style("left", (event.pageX + 10) + "px")
+            .style("top", (event.pageY - 20) + "px");
+        })
+        .on("mouseout", function() {
+          d3.select(this)
+            .transition().duration(150)
+            .attr("r", 5);
+
+          tooltip.transition().duration(150)
+            .style("opacity", 0);
+        });
+    }
+  </script>
+</body>
+</html>
